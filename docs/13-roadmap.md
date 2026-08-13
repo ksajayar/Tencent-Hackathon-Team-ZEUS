@@ -106,6 +106,40 @@ Priority tests from §11. Two full rehearsals of the §11.7 script on the deploy
 
 ---
 
+## M11 — Caregiver commands (shipped)
+
+Not in the original plan above — added after M9 and folded into the codebase under the
+commit label "M10" (a numbering collision with this doc's own M10; this doc's numbering is
+authoritative going forward). Full spec and implementation notes in
+`docs/17-caregiver-commands.md`.
+
+A patient nominates a caregiver through the existing emergency-contact chain
+(`app/pipelines/contact.py`); on that caregiver's first inbound message the bot flips their
+role and sends a two-message activation (`app/pipelines/text.py`), introducing itself as
+**Kopi**. From then on the caregiver can `set appointment`, `set bloodwork`, `set address`,
+`set medication`, and `check candidates` (reviewing vision-extracted medication candidates —
+CLAUDE.md SAFETY-1's promotion gate) — all in `app/pipelines/caregiver.py`. `set medication`'s
+schedule step takes free text, parsed by `gemini_client.parse_medication_schedule()`, not a
+fixed menu. The caregiver can also ask the same third-person questions a patient can
+(medication, appointment, blood type, bloodwork, home address).
+
+**Shipped:** yes — `app/pipelines/caregiver.py`, `app/services/caregiver.py`, and the
+`_caregiver_*` query paths in `app/pipelines/text.py` are in production, with test coverage
+in `tests/test_caregiver_*.py`.
+
+## M12 — Demo Mode (shipped)
+
+A judge-facing path added after M11, behind `settings.demo_mode` (default off — the caregiver
+flow above is untouched when it's off). An unknown WhatsApp number auto-provisions as a fully
+set-up patient with cloned seed data (medications, appointments, bloodwork, a home address, an
+emergency contact) and no caregiver pairing step. Google OAuth is still a real, live consent
+flow. SOS reroutes to a single reserved demo-caregiver account instead of any real contact.
+
+Full detail: `docs/12-deployment-and-structure.md` §12.3a. **Shipped:** yes —
+`app/services/demo.py`, `app/pipelines/demo.py`, tests in `tests/test_demo_mode.py`.
+
+---
+
 ## Sequencing notes
 
 - **M6 is the risk.** Three things must line up: ffmpeg in the container, edge-tts still

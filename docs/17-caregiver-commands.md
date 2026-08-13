@@ -1,12 +1,31 @@
-# 17 — Caregiver Commands (specification, not yet built)
+# 17 — Caregiver Commands
 
 Execution spec for the caregiver command surface: pairing a caregiver to a patient over
 WhatsApp, and the `set …` commands that let the caregiver write the patient's trusted data.
 
-**Nothing in this document is implemented.** Every section below states what exists today
-(with file references) before stating what must be added. Read §2 and §3 before writing code —
-three decisions block implementation and two of them contradict a currently-documented
-invariant.
+## Implementation status (read this first)
+
+**This shipped.** Everything below §1 was written as a pre-implementation spec — at the time,
+none of it existed, and §1's "audit" describes the codebase *before* this work. The command
+surface has since been built (`app/pipelines/caregiver.py`, `app/services/caregiver.py`) and
+extended further, so treat the rest of this document as **design rationale and a mostly-
+accurate reference**, not a to-do list. Known divergences from what's written below:
+
+| Spec said | What actually shipped |
+|---|---|
+| §3: new `caregiver_links` table | No new table. A `contacts` row with `relationship='caregiver'` **is** the link — see `app/services/contacts.py:114` (`find_linked_patient`). Simpler; reuses the existing `Contact` model instead of a parallel one. |
+| §4: dedicated `connect caregiver` command, two-phase nominate/activate | Folded into the **existing emergency-contact chain** in `app/pipelines/contact.py` instead of a new command: after a patient confirms someone as an emergency contact, they're asked "caregiver as well?" (`CONTACT_ASK_CAREGIVER` / `CONTACT_CAREGIVER_YES` / `CONTACT_CAREGIVER_NO` in `app/i18n/strings.py`). The nominate/activate split and the "caregiver must message first" ordering (§4.1) are unchanged in spirit — activation still happens on the caregiver's first inbound message, handled in `app/pipelines/text.py` (search `caregiver_role_activated`). |
+| §4 "Caregiver onboarding message" (4 plain bullet lines) | The bot has a name now — **Kopi**. Activation sends *two* WhatsApp messages, not one: `CAREGIVER_LINK_ACTIVATED_GREETING` (introduces Kopi) then `CAREGIVER_LINK_ACTIVATED_COMMANDS` (backtick-styled command reference), both in `app/i18n/strings.py`, sent back-to-back in `text.py`. The commands message advertises a broader `set`/`check`/`delete` grammar than is actually implemented — see the note in that commit (`7684705`) and the "5 commands" row below. |
+| §6.4 `set medication` schedule step | Matches the spec now: free text, not a fixed menu, parsed by `gemini_client.parse_medication_schedule()` into an RRULE + bilingual label, echoed back before writing. It briefly didn't — the initial build shipped a 4-option numbered menu that diverged from this very section, until commit `dc3274d` ("Replace the fixed schedule menu with free text…") explicitly reverted it back to what §6.4/D3 specify, one day after the initial implementation. |
+| §6 command list (4 commands) | **5 commands ship**: `set appointment`, `set bloodwork`, `set address`, `set medication`, and `check candidates` (§6.5 below — not in the original spec, added to close CLAUDE.md SAFETY-1 clause 3). |
+| §1.1 "no blood type / address query" | Both exist now, alongside caregiver-side equivalents — see §7, which shipped as written, reused for both the patient's first-person and the caregiver's third-person phrasing via a `for_caregiver` flag (`app/pipelines/text.py`). |
+| D1 (Google Calendar read-only) | **D1-b taken**: local-only event, `app/services/caregiver.py::create_local_calendar_event()`. The read-only OAuth scope was never widened. |
+| D2 (`documents` needs an owner) | Implemented as specified: `documents.patient_id`, set on every caregiver-authored write. |
+| D3 (SAFETY-1 gating) | Implemented as specified: `verified_by`/`verified_at` set only on explicit caregiver confirmation, in both `promote_candidate_to_medication()` and `create_medication_direct()` (`app/services/caregiver.py`). |
+
+The rest of this document is left close to its original form — including §1's "audit," which
+is a snapshot of the pre-M10 codebase, not current state — because the reasoning in §2–§4 and
+§6–§9 is still an accurate account of *why* things were built this way.
 
 ---
 
@@ -313,6 +332,26 @@ yes. Never write straight from the parse.
 **Storage:** `medications`, with `verified_by` = caregiver id and `verified_at` = now (D3).
 The reminder appears on its own via `sync_medication_reminders()` — do not create a `reminders`
 row by hand.
+
+### 6.5 `check candidates` (shipped; not in the original spec)
+
+Added after this spec was written, to close the loop this document's §1.4/§1.2 flagged but
+never assigned a command to: a photographed pill bottle creates a `medication_candidates` row
+(`status='pending'`) but nothing previously reviewed it. Trigger phrases: `check candidates`,
+`check candidate`, `查看待审核`, `查看候选`.
+
+**Flow:** oldest-pending-first (`app/services/caregiver.py::get_pending_candidates`). For each
+candidate, shows what vision extracted (verbatim text, or "no text could be read") and how
+long ago it was created, then asks yes/no:
+
+- **No** → candidate marked `rejected`, moves to the next pending one.
+- **Yes** → pre-fills `set medication`'s flow with the extracted drug name (if any) and asks
+  for dose, then schedule, same confirm-before-write discipline as §6.4 — nothing is written
+  until the caregiver explicitly confirms the full parsed record, and OCR/vision output is
+  never written to `medications` directly (SAFETY-1).
+
+Ends when there are no more pending candidates (`CAREGIVER_NO_PENDING_CANDIDATES` if the
+caregiver runs it with an empty queue).
 
 ---
 

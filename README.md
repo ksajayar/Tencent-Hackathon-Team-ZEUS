@@ -1,25 +1,28 @@
-# WhatsApp Dementia Assistant — Implementation Blueprint
+# WhatsApp Dementia Assistant — "Kopi"
 
 **Scope:** Hackathon demo. Bilingual (English / Simplified Chinese) WhatsApp assistant for a
-dementia patient, backed by Gmail + Google Calendar, hosted on Railway.
+dementia patient, backed by Gmail + Google Calendar, hosted on Railway. The bot introduces
+itself to caregivers as **Kopi**.
 
-**Status:** Design complete, no code written. This directory is the input to Claude Code.
+**Status:** Built and deployed. Milestones M0–M9 (`docs/13-roadmap.md`) plus caregiver
+commands and a judge-facing `DEMO_MODE` are implemented — see `docs/17-caregiver-commands.md`
+and `docs/12-deployment-and-structure.md` §12.3a. This directory started as the input to
+Claude Code and still doubles as the design reference: `docs/` describes both what was
+originally specified and, where the two diverge, what actually shipped.
 
 ---
 
-## How to use this with Claude Code
+## Working in this repo with Claude Code
 
-1. Copy `CLAUDE.md` to your repo root. Claude Code reads it automatically every session.
-2. Copy `docs/` to `docs/` in your repo.
-3. Work milestone by milestone from `docs/13-roadmap.md`. Do **not** ask Claude Code to
-   "build the app" — give it one milestone at a time and let it read the relevant doc.
-4. `CLAUDE.md` contains the non-negotiable invariants. If a generated design conflicts with
-   `CLAUDE.md`, `CLAUDE.md` wins.
-
-Suggested first prompt to Claude Code:
-
-> Read `CLAUDE.md` and `docs/13-roadmap.md`. Implement Milestone 0 only. Stop and show me
-> the repo tree and the health check before writing any feature code.
+1. `CLAUDE.md` (repo root) holds the non-negotiable invariants — read it before every task.
+   If a change conflicts with it, `CLAUDE.md` wins.
+2. `docs/13-roadmap.md` is the milestone history. New work should still land one milestone /
+   feature at a time rather than as one large change.
+3. Some docs under `docs/` were written *before* the corresponding code (pre-implementation
+   specs) and have since been annotated or partially overtaken by what was actually built.
+   Where a doc says "not yet built" or "specification," check its top for an implementation-
+   status note before trusting it at face value — `docs/17-caregiver-commands.md` is the main
+   example.
 
 ---
 

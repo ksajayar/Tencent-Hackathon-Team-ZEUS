@@ -7,9 +7,14 @@ Conventions: `id` is `UUID` default `gen_random_uuid()` (pgcrypto). All timestam
 
 ## 8.1 ER diagram
 
+**Update (post-M10):** `caregiver_links` below was the pre-implementation plan for pairing a
+caregiver to a patient. It was never created — the caregiver link that actually shipped reuses
+`contacts` (`relationship='caregiver'`) instead of a dedicated table. See
+`docs/17-caregiver-commands.md` (top note) for why, and `documents.patient_id` /
+`safe_zones.address` below for the two columns that *were* added as originally planned.
+
 ```mermaid
 erDiagram
-    users ||--o{ caregiver_links : "is patient in"
     users ||--o{ oauth_tokens : has
     users ||--o{ conversations : has
     users ||--o{ medications : takes
@@ -126,13 +131,14 @@ Both patients and caregivers. One table, `role` discriminates.
 
 Index: `users_wa_id_key` (unique), `idx_users_last_inbound` on `last_inbound_at`.
 
-### `caregiver_links`
-Many-to-many. Stubbed for the demo (`CLAUDE.md`: no caregiver UI), but present so the schema
-doesn't need surgery later.
+### `caregiver_links` — does not exist
 
-`id` · `patient_id` FK→users · `caregiver_id` FK→users · `relationship` text ·
-`is_emergency` bool · `priority` int.
-UNIQUE `(patient_id, caregiver_id)`. CHECK `patient_id <> caregiver_id`.
+This table was planned here but never built. The caregiver-to-patient link that shipped
+(M10) reuses `contacts` instead: a row with `relationship='caregiver'` on the *patient's*
+`contacts` table **is** the link, matched back to the caregiver's own `users` row by phone
+number at message time (`app/services/contacts.py::find_linked_patient` /
+`find_caregiver_user`). No new table, no migration for this specific piece. See
+`docs/17-caregiver-commands.md` for the full mechanism.
 
 ### `oauth_tokens`
 
@@ -179,8 +185,10 @@ Index on `sha256` for dedupe. CHECK `size_bytes <= 16777216`.
 `id` · `media_id` FK UNIQUE · `text` · `language` · `confidence` numeric(3,2) · `engine`.
 
 ### `documents`
-`id` · `media_id` FK UNIQUE · `doc_kind` · `extracted_text` · `summary_en` · `summary_zh` ·
-`was_scanned` bool.
+`id` · `media_id` FK **nullable** · `doc_kind` · `extracted_text` · `summary_en` · `summary_zh` ·
+`was_scanned` bool · `patient_id` uuid FK→users **nullable** (added M10 — set on every write;
+nullable so pre-M10 rows don't need backfilling). `media_id` is nullable because a caregiver's
+`set bloodwork` accepts typed text with no photo/PDF behind it. Index `(patient_id, doc_kind)`.
 
 ### `medications`
 **Source of truth for anything medical.**
@@ -246,15 +254,21 @@ UNIQUE `(user_id, gmail_message_id)`. Index `(user_id, priority DESC, received_a
 (`'vcard'`,`'manual'`,`'google'`).
 Index `(user_id, is_emergency, priority)`.
 
+`relationship='caregiver'` is load-bearing since M10: this row **is** the caregiver link (see
+the `caregiver_links` note above), matched to the caregiver's `users` row by phone number.
+
 ### `location_pings`
 `id` · `user_id` FK · `lat` numeric(9,6) · `lon` numeric(9,6) · `accuracy_m` int nullable ·
 `address` text nullable · `source` default `'whatsapp_pin'` · `created_at`.
 Index `(user_id, created_at DESC)`. **30-day retention**, enforced by the cleanup job.
 
 ### `safe_zones`
-`id` · `user_id` FK · `name` · `center_lat` · `center_lon` · `radius_m` int ·
-`kind` CHECK IN (`'home'`,`'safe'`,`'shop'`) · `trigger_message_en` · `trigger_message_zh` ·
-`active` bool.
+`id` · `user_id` FK · `name` · `address` text **nullable** (added M10 — human-readable home
+address; no geocoder exists, so it doesn't imply coordinates) · `center_lat` **nullable** ·
+`center_lon` **nullable** · `radius_m` int **nullable** (all three nullable since M10, so a
+text-only `set address` can exist with no coordinates at all — `geo.match_safe_zone()` skips
+rows with no center) · `kind` CHECK IN (`'home'`,`'safe'`,`'shop'`) · `trigger_message_en` ·
+`trigger_message_zh` · `active` bool.
 
 ### `sos_events`
 `id` · `user_id` FK · `triggered_at` · `trigger_text` · `location_ping_id` FK nullable ·
